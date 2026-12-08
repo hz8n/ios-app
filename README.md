@@ -123,7 +123,10 @@ export ANDROID_HOME=/home/whoami/Android/Sdk
 
 ### بناء iOS
 
-يتطلب macOS + Xcode. راجع **[IOS_BUILD.md](IOS_BUILD.md)** للخطوات الكاملة وإخراج IPA.
+يتطلب macOS + Xcode للبناء المحلي. راجع **[IOS_BUILD.md](IOS_BUILD.md)** للخطوات الكاملة.
+
+للبناء السحابي من Arch Linux عبر Codemagic وإخراج IPA موقّع، راجع
+**[IOS_BUILD_GUIDE.md](IOS_BUILD_GUIDE.md)** وملف **[codemagic.yaml](codemagic.yaml)**.
 
 ---
 

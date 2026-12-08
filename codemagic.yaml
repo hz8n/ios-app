@@ -1,0 +1,332 @@
+# =============================================================================
+# ROBOT IT — Codemagic CI/CD
+# =============================================================================
+# This file is intentionally secret-free. Apple certificates, provisioning
+# profiles and App Store Connect API keys must be added in the Codemagic UI
+# (Team settings -> codemagic.yaml settings -> Code signing identities, and
+# Team integrations -> Developer Portal).
+#
+# Workflows:
+#   validate       A. Analyze + tests only. No Apple account required.
+#   ios-unsigned   B. Release compile without signing. NOT installable on iPhone;
+#                     the IPA is only useful for inspection or later re-signing.
+#   ios-app-store  C/D. Signed IPA for App Store Connect / TestFlight upload.
+#   ios-adhoc      C/D. Signed IPA for registered test devices (Ad Hoc).
+#   ios-testflight E. Signed IPA + upload to App Store Connect.
+#
+# The signed workflows require an active Apple Developer Program membership
+# and signing files configured in Codemagic. They will fail clearly if those
+# are missing; that is expected, not a project error.
+# =============================================================================
+
+definitions:
+  darwin_environment: &darwin_environment
+    flutter: "3.50.2"
+    xcode: "26.6"
+    cocoapods: default
+
+  darwin_cache: &darwin_cache
+    cache_paths:
+      - ~/.pub-cache
+      - $HOME/Library/Caches/CocoaPods
+
+workflows:
+  # ---------------------------------------------------------------------------
+  # A. Project validation
+  # ---------------------------------------------------------------------------
+  validate:
+    name: "A - Validate project (analyze + tests)"
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      <<: *darwin_environment
+    cache: *darwin_cache
+    triggering:
+      events:
+        - push
+        - pull_request
+      branch_patterns:
+        - pattern: main
+          include: true
+      cancel_previous_builds: true
+    scripts:
+      - name: Print toolchain versions
+        script: |
+          set -euo pipefail
+          flutter --version
+          dart --version
+          xcodebuild -version
+      - name: Resolve Flutter dependencies
+        script: flutter pub get
+      - name: Static analysis
+        script: flutter analyze
+      - name: Widget and smoke tests
+        script: flutter test
+
+  # ---------------------------------------------------------------------------
+  # B. iOS release compilation without code signing
+  # ---------------------------------------------------------------------------
+  ios-unsigned:
+    name: "B - iOS release compile (unsigned)"
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      <<: *darwin_environment
+    cache: *darwin_cache
+    scripts:
+      - name: Print toolchain versions
+        script: |
+          set -euo pipefail
+          flutter --version
+          xcodebuild -version
+      - name: Resolve Flutter dependencies
+        script: |
+          set -euo pipefail
+          flutter pub get
+          flutter precache --ios
+      - name: Prepare native dependencies
+        script: |
+          set -euo pipefail
+          if [ -f ios/Podfile ]; then
+            echo "CocoaPods Podfile found; installing pods."
+            (cd ios && pod install)
+          else
+            echo "No ios/Podfile found. Flutter 3.50 uses Swift Package Manager for this project."
+          fi
+      - name: Compile iOS release without signing
+        script: flutter build ios --release --no-codesign
+      - name: Package unsigned IPA for inspection or re-signing
+        script: |
+          set -euo pipefail
+          APP="build/ios/iphoneos/Runner.app"
+          OUT="build/ios/ipa"
+          IPA="$OUT/ROBOT-IT-unsigned.ipa"
+
+          if [ ! -d "$APP" ]; then
+            echo "ERROR: expected app bundle was not produced at $APP"
+            exit 1
+          fi
+
+          rm -rf "$OUT/Payload"
+          mkdir -p "$OUT/Payload"
+          cp -R "$APP" "$OUT/Payload/Runner.app"
+          rm -f "$IPA"
+          (cd "$OUT" && zip -qry "ROBOT-IT-unsigned.ipa" Payload)
+
+          echo "Created $IPA"
+          echo "WARNING: this IPA is NOT signed and CANNOT be installed directly on an iPhone."
+      - name: Verify unsigned IPA structure
+        script: |
+          set -euo pipefail
+          IPA="build/ios/ipa/ROBOT-IT-unsigned.ipa"
+          test -f "$IPA"
+          unzip -l "$IPA" | grep -q "Payload/Runner.app/"
+          echo "Unsigned IPA contains Payload/Runner.app."
+    artifacts:
+      - build/ios/ipa/ROBOT-IT-unsigned.ipa
+      - build/ios/iphoneos/Runner.app
+      - /tmp/xcodebuild_logs/*.log
+
+  # ---------------------------------------------------------------------------
+  # C/D. Signed IPA — App Store distribution
+  # ---------------------------------------------------------------------------
+  ios-app-store:
+    name: "C/D - Signed IPA (App Store distribution)"
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      <<: *darwin_environment
+      # Signing files are fetched from Codemagic's Code signing identities UI.
+      # The bundle ID must already exist in the Apple Developer Portal.
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.robotit.robotit
+    cache: *darwin_cache
+    scripts:
+      - name: Print toolchain versions
+        script: |
+          set -euo pipefail
+          flutter --version
+          xcodebuild -version
+      - name: Resolve Flutter dependencies
+        script: |
+          set -euo pipefail
+          flutter pub get
+          flutter precache --ios
+      - name: Prepare native dependencies
+        script: |
+          set -euo pipefail
+          if [ -f ios/Podfile ]; then
+            echo "CocoaPods Podfile found; installing pods."
+            (cd ios && pod install)
+          else
+            echo "No ios/Podfile found. Flutter 3.50 uses Swift Package Manager for this project."
+          fi
+      - name: Apply App Store signing profiles
+        script: xcode-project use-profiles --archive-method app-store
+      - name: Build signed IPA
+        script: |
+          set -euo pipefail
+          flutter build ipa --release \
+            --build-number="${BUILD_NUMBER}" \
+            --export-options-plist="$HOME/export_options.plist"
+      - name: Verify signed IPA and signature
+        script: |
+          set -euo pipefail
+          IPA=$(ls -1 build/ios/ipa/*.ipa 2>/dev/null | head -n 1)
+          if [ -z "$IPA" ]; then
+            echo "ERROR: no signed IPA was produced in build/ios/ipa/"
+            exit 1
+          fi
+
+          echo "Signed IPA: $IPA"
+          ls -lh "$IPA"
+          rm -rf /tmp/robotit-ipa-check
+          mkdir -p /tmp/robotit-ipa-check
+          unzip -q "$IPA" -d /tmp/robotit-ipa-check
+          codesign --verify --deep --strict --verbose=2 /tmp/robotit-ipa-check/Payload/Runner.app
+          echo "Signature verified."
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - build/ios/archive/*.xcarchive
+      - /tmp/xcodebuild_logs/*.log
+
+  # ---------------------------------------------------------------------------
+  # C/D. Signed IPA — Ad Hoc distribution
+  # ---------------------------------------------------------------------------
+  ios-adhoc:
+    name: "C/D - Signed IPA (Ad Hoc distribution)"
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      <<: *darwin_environment
+      # Every test device UDID must be registered before the Ad Hoc profile is
+      # generated. Codemagic fetches the matching profile from the Developer
+      # Portal integration.
+      ios_signing:
+        distribution_type: ad_hoc
+        bundle_identifier: com.robotit.robotit
+    cache: *darwin_cache
+    scripts:
+      - name: Print toolchain versions
+        script: |
+          set -euo pipefail
+          flutter --version
+          xcodebuild -version
+      - name: Resolve Flutter dependencies
+        script: |
+          set -euo pipefail
+          flutter pub get
+          flutter precache --ios
+      - name: Prepare native dependencies
+        script: |
+          set -euo pipefail
+          if [ -f ios/Podfile ]; then
+            echo "CocoaPods Podfile found; installing pods."
+            (cd ios && pod install)
+          else
+            echo "No ios/Podfile found. Flutter 3.50 uses Swift Package Manager for this project."
+          fi
+      - name: Apply Ad Hoc signing profiles
+        script: xcode-project use-profiles --archive-method ad-hoc
+      - name: Build signed Ad Hoc IPA
+        script: |
+          set -euo pipefail
+          flutter build ipa --release \
+            --build-number="${BUILD_NUMBER}" \
+            --export-options-plist="$HOME/export_options.plist"
+      - name: Verify signed IPA and signature
+        script: |
+          set -euo pipefail
+          IPA=$(ls -1 build/ios/ipa/*.ipa 2>/dev/null | head -n 1)
+          if [ -z "$IPA" ]; then
+            echo "ERROR: no signed IPA was produced in build/ios/ipa/"
+            exit 1
+          fi
+
+          echo "Signed Ad Hoc IPA: $IPA"
+          ls -lh "$IPA"
+          rm -rf /tmp/robotit-ipa-check
+          mkdir -p /tmp/robotit-ipa-check
+          unzip -q "$IPA" -d /tmp/robotit-ipa-check
+          codesign --verify --deep --strict --verbose=2 /tmp/robotit-ipa-check/Payload/Runner.app
+          echo "Signature verified. Install only on registered devices."
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - build/ios/archive/*.xcarchive
+      - /tmp/xcodebuild_logs/*.log
+
+  # ---------------------------------------------------------------------------
+  # E. Distribution — upload to App Store Connect (TestFlight)
+  # ---------------------------------------------------------------------------
+  ios-testflight:
+    name: "E - Upload to App Store Connect / TestFlight"
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    # Create this integration in Codemagic: Team integrations -> Developer
+    # Portal, and use the same reference name here. It is a reference name, not
+    # a secret; the API key itself stays in Codemagic.
+    integrations:
+      app_store_connect: RobotIT_AppStoreConnect
+    environment:
+      <<: *darwin_environment
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.robotit.robotit
+    cache: *darwin_cache
+    scripts:
+      - name: Print toolchain versions
+        script: |
+          set -euo pipefail
+          flutter --version
+          xcodebuild -version
+      - name: Resolve Flutter dependencies
+        script: |
+          set -euo pipefail
+          flutter pub get
+          flutter precache --ios
+      - name: Prepare native dependencies
+        script: |
+          set -euo pipefail
+          if [ -f ios/Podfile ]; then
+            echo "CocoaPods Podfile found; installing pods."
+            (cd ios && pod install)
+          else
+            echo "No ios/Podfile found. Flutter 3.50 uses Swift Package Manager for this project."
+          fi
+      - name: Apply App Store signing profiles
+        script: xcode-project use-profiles --archive-method app-store
+      - name: Build signed IPA
+        script: |
+          set -euo pipefail
+          flutter build ipa --release \
+            --build-number="${BUILD_NUMBER}" \
+            --export-options-plist="$HOME/export_options.plist"
+      - name: Verify signed IPA before upload
+        script: |
+          set -euo pipefail
+          IPA=$(ls -1 build/ios/ipa/*.ipa 2>/dev/null | head -n 1)
+          if [ -z "$IPA" ]; then
+            echo "ERROR: no signed IPA was produced in build/ios/ipa/"
+            exit 1
+          fi
+
+          echo "Signed IPA for upload: $IPA"
+          ls -lh "$IPA"
+          rm -rf /tmp/robotit-ipa-check
+          mkdir -p /tmp/robotit-ipa-check
+          unzip -q "$IPA" -d /tmp/robotit-ipa-check
+          codesign --verify --deep --strict --verbose=2 /tmp/robotit-ipa-check/Payload/Runner.app
+          echo "Signature verified."
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - build/ios/archive/*.xcarchive
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        # Upload only. The build still has to be assigned to testers in App
+        # Store Connect. Set submit_to_testflight: true only when you are ready
+        # to submit it for TestFlight beta review.
+        submit_to_testflight: false
+        submit_to_app_store: false
