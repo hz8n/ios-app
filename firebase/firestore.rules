@@ -1,0 +1,950 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+             ('email_verified' in request.auth.token) &&
+             request.auth.token.email_verified == true &&
+             ('email' in request.auth.token) &&
+             request.auth.token.email == 'rghdalkhllf@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isTeamMember() {
+      return isAdmin() || (hasUserDoc() && userData().role in ['ADMIN', 'DEPT_LEAD', 'TEAM_MEMBER']);
+    }
+
+    function isDeptLead(deptId) {
+      return isAdmin() || (
+        hasUserDoc() &&
+        userData().role == 'DEPT_LEAD' &&
+        ('departmentId' in userData()) &&
+        userData().departmentId == deptId
+      );
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    // --- ENTITY VALIDATORS ---
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+             data.role in ['ADMIN', 'DEPT_LEAD', 'TEAM_MEMBER', 'CLIENT'] &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 500)) &&
+             (!('skills' in data) || isValidBoundedStringList(data.skills, 20)) &&
+             (!('departmentId' in data) || (data.departmentId is string && data.departmentId.size() <= 64)) &&
+             (!('jobTitle' in data) || (data.jobTitle is string && data.jobTitle.size() <= 100)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminRegistry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidDepartment(data) {
+      return data.nameAr is string && data.nameAr.size() >= 2 && data.nameAr.size() <= 100 &&
+             data.nameEn is string && data.nameEn.size() >= 2 && data.nameEn.size() <= 100 &&
+             data.leadNameAr is string && data.leadNameAr.size() >= 1 && data.leadNameAr.size() <= 80 &&
+             data.leadNameEn is string && data.leadNameEn.size() >= 1 && data.leadNameEn.size() <= 80 &&
+             data.descriptionAr is string && data.descriptionAr.size() >= 2 && data.descriptionAr.size() <= 600 &&
+             data.descriptionEn is string && data.descriptionEn.size() >= 2 && data.descriptionEn.size() <= 600 &&
+             (!('tasksSummaryAr' in data) || (data.tasksSummaryAr is string && data.tasksSummaryAr.size() <= 600)) &&
+             (!('tasksSummaryEn' in data) || (data.tasksSummaryEn is string && data.tasksSummaryEn.size() <= 600)) &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+             data.visibility == 'public' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTeamMember(data) {
+      return data.nameAr is string && data.nameAr.size() >= 1 && data.nameAr.size() <= 80 &&
+             data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 80 &&
+             data.roleTitleAr is string && data.roleTitleAr.size() >= 1 && data.roleTitleAr.size() <= 120 &&
+             data.roleTitleEn is string && data.roleTitleEn.size() >= 1 && data.roleTitleEn.size() <= 120 &&
+             (!('bioAr' in data) || (data.bioAr is string && data.bioAr.size() <= 400)) &&
+             (!('bioEn' in data) || (data.bioEn is string && data.bioEn.size() <= 400)) &&
+             (!('skills' in data) || isValidBoundedStringList(data.skills, 15)) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.departmentId is string && data.departmentId.size() >= 1 && data.departmentId.size() <= 64 &&
+             data.isLead is bool &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+             data.visibility == 'public' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidServiceOffering(data) {
+      return data.titleAr is string && data.titleAr.size() >= 2 && data.titleAr.size() <= 120 &&
+             data.titleEn is string && data.titleEn.size() >= 2 && data.titleEn.size() <= 120 &&
+             data.descriptionAr is string && data.descriptionAr.size() >= 2 && data.descriptionAr.size() <= 600 &&
+             data.descriptionEn is string && data.descriptionEn.size() >= 2 && data.descriptionEn.size() <= 600 &&
+             (!('featuresAr' in data) || isValidBoundedStringList(data.featuresAr, 10)) &&
+             (!('featuresEn' in data) || isValidBoundedStringList(data.featuresEn, 10)) &&
+             (!('priceAmount' in data) || (data.priceAmount is number && data.priceAmount >= 0 && data.priceAmount <= 1000000)) &&
+             (!('priceCurrency' in data) || (data.priceCurrency is string && data.priceCurrency.size() <= 16)) &&
+             (!('estimatedDurationAr' in data) || (data.estimatedDurationAr is string && data.estimatedDurationAr.size() <= 80)) &&
+             (!('estimatedDurationEn' in data) || (data.estimatedDurationEn is string && data.estimatedDurationEn.size() <= 80)) &&
+             (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500)) &&
+             data.departmentId is string && data.departmentId.size() >= 1 && data.departmentId.size() <= 64 &&
+             data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 40 &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+             data.visibility == 'public' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidServiceRequest(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.trackingCode is string && data.trackingCode.size() >= 4 && data.trackingCode.size() <= 40 &&
+             data.requesterName is string && data.requesterName.size() >= 2 && data.requesterName.size() <= 80 &&
+             data.contactInfo is string && data.contactInfo.size() >= 3 && data.contactInfo.size() <= 160 &&
+             data.requestKind in ['service', 'contact'] &&
+             (!('serviceId' in data) || (data.serviceId is string && data.serviceId.size() <= 128)) &&
+             data.serviceType is string && data.serviceType.size() >= 1 && data.serviceType.size() <= 120 &&
+             data.description is string && data.description.size() >= 5 && data.description.size() <= 2000 &&
+             (!('requirements' in data) || (data.requirements is string && data.requirements.size() <= 1500)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
+             (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() <= 200)) &&
+             (!('attachmentUrl' in data) || (data.attachmentUrl is string && data.attachmentUrl.size() <= 500)) &&
+             (!('attachmentMimeType' in data) || (data.attachmentMimeType is string && data.attachmentMimeType.size() <= 100)) &&
+             (!('couponCode' in data) || (data.couponCode is string && data.couponCode.size() <= 40)) &&
+             (!('discountAmount' in data) || (data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 1000000)) &&
+             (!('quotedPrice' in data) || (data.quotedPrice is number && data.quotedPrice >= 0 && data.quotedPrice <= 1000000)) &&
+             (!('finalPrice' in data) || (data.finalPrice is number && data.finalPrice >= 0 && data.finalPrice <= 1000000)) &&
+             (!('quotedDuration' in data) || (data.quotedDuration is string && data.quotedDuration.size() <= 80)) &&
+             data.status in ['new', 'in_review', 'awaiting_client_approval', 'in_progress', 'needs_revision', 'completed', 'rejected_or_cancelled'] &&
+             (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 1000)) &&
+             (!('clientFeedback' in data) || (data.clientFeedback is string && data.clientFeedback.size() <= 1000)) &&
+             (!('assignedDeptId' in data) || (data.assignedDeptId is string && data.assignedDeptId.size() <= 64)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWorkspaceProject(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+             data.description is string && data.description.size() >= 2 && data.description.size() <= 1500 &&
+             data.departmentId is string && data.departmentId.size() >= 1 && data.departmentId.size() <= 64 &&
+             data.leadUid is string && data.leadUid.size() >= 1 && data.leadUid.size() <= 128 &&
+             (!('clientId' in data) || (data.clientId is string && data.clientId.size() <= 128)) &&
+             isValidBoundedStringList(data.memberUids, 30) && data.memberUids.size() >= 1 &&
+             data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100 &&
+             data.status in ['planning', 'active', 'review', 'needs_revision', 'completed'] &&
+             (!('dueDateText' in data) || (data.dueDateText is string && data.dueDateText.size() <= 40)) &&
+             (!('deliverableName' in data) || (data.deliverableName is string && data.deliverableName.size() <= 200)) &&
+             (!('deliverableUrl' in data) || (data.deliverableUrl is string && data.deliverableUrl.size() <= 500)) &&
+             (!('clientFeedback' in data) || (data.clientFeedback is string && data.clientFeedback.size() <= 1000)) &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTeamTask(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+             data.description is string && data.description.size() <= 1500 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
+             (!('projectId' in data) || (data.projectId is string && data.projectId.size() <= 128)) &&
+             data.departmentId is string && data.departmentId.size() >= 1 && data.departmentId.size() <= 64 &&
+             data.assigneeUid is string && data.assigneeUid.size() >= 1 && data.assigneeUid.size() <= 128 &&
+             data.assigneeName is string && data.assigneeName.size() >= 1 && data.assigneeName.size() <= 80 &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.dueDateText is string && data.dueDateText.size() >= 1 && data.dueDateText.size() <= 40 &&
+             data.priority in ['low', 'medium', 'high', 'urgent'] &&
+             data.status in ['new', 'in_progress', 'pending_review', 'needs_revision', 'completed'] &&
+             (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() <= 200)) &&
+             (!('attachmentUrl' in data) || (data.attachmentUrl is string && data.attachmentUrl.size() <= 500)) &&
+             (!('attachmentMimeType' in data) || (data.attachmentMimeType is string && data.attachmentMimeType.size() <= 100)) &&
+             isValidBoundedStringList(data.memberUids, 30) && data.memberUids.size() >= 1 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPortfolioProject(data) {
+      return data.titleAr is string && data.titleAr.size() >= 2 && data.titleAr.size() <= 120 &&
+             data.titleEn is string && data.titleEn.size() >= 2 && data.titleEn.size() <= 120 &&
+             data.descriptionAr is string && data.descriptionAr.size() >= 2 && data.descriptionAr.size() <= 1000 &&
+             data.descriptionEn is string && data.descriptionEn.size() >= 2 && data.descriptionEn.size() <= 1000 &&
+             data.projectTypeAr is string && data.projectTypeAr.size() >= 2 && data.projectTypeAr.size() <= 80 &&
+             data.projectTypeEn is string && data.projectTypeEn.size() >= 2 && data.projectTypeEn.size() <= 80 &&
+             (!('servicesUsedAr' in data) || (data.servicesUsedAr is string && data.servicesUsedAr.size() <= 300)) &&
+             (!('servicesUsedEn' in data) || (data.servicesUsedEn is string && data.servicesUsedEn.size() <= 300)) &&
+             (!('projectStatus' in data) || data.projectStatus in ['completed', 'in_progress']) &&
+             (!('completionDateText' in data) || (data.completionDateText is string && data.completionDateText.size() <= 40)) &&
+             data.departmentId is string && data.departmentId.size() >= 1 && data.departmentId.size() <= 64 &&
+             (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500)) &&
+             data.visibility == 'public' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAnnouncement(data) {
+      return data.titleAr is string && data.titleAr.size() >= 2 && data.titleAr.size() <= 140 &&
+             data.titleEn is string && data.titleEn.size() >= 2 && data.titleEn.size() <= 140 &&
+             data.bodyAr is string && data.bodyAr.size() >= 2 && data.bodyAr.size() <= 2000 &&
+             data.bodyEn is string && data.bodyEn.size() >= 2 && data.bodyEn.size() <= 2000 &&
+             data.category in ['news', 'project', 'service', 'achievement', 'offer', 'competition', 'important'] &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+             data.visibility == 'public' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCompetition(data) {
+      return data.titleAr is string && data.titleAr.size() >= 2 && data.titleAr.size() <= 140 &&
+             data.titleEn is string && data.titleEn.size() >= 2 && data.titleEn.size() <= 140 &&
+             data.instructionsAr is string && data.instructionsAr.size() >= 2 && data.instructionsAr.size() <= 1000 &&
+             data.instructionsEn is string && data.instructionsEn.size() >= 2 && data.instructionsEn.size() <= 1000 &&
+             data.category in ['mcq', 'tech_trivia', 'logic_puzzle', 'coding', 'bug_hunt', 'speed', 'weekly', 'monthly'] &&
+             (!('cadence' in data) || data.cadence in ['standard', 'weekly', 'monthly']) &&
+             (!('startTimeText' in data) || (data.startTimeText is string && data.startTimeText.size() <= 40)) &&
+             (!('endTimeText' in data) || (data.endTimeText is string && data.endTimeText.size() <= 40)) &&
+             data.maxAttempts is int && data.maxAttempts >= 1 && data.maxAttempts <= 100 &&
+             data.passingPoints is int && data.passingPoints >= 1 && data.passingPoints <= 10000 &&
+             data.maxScore is int && data.maxScore >= data.passingPoints && data.maxScore <= 10000 &&
+             data.rewardDiscountType in ['percent', 'fixed'] &&
+             data.rewardDiscountValue is number && data.rewardDiscountValue >= 1 && data.rewardDiscountValue <= 10000 &&
+             data.rewardValidDays is int && data.rewardValidDays >= 1 && data.rewardValidDays <= 365 &&
+             isValidBoundedStringList(data.rewardApplicableServiceIds, 20) &&
+             data.isActive is bool &&
+             data.visibility == 'public' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidQuestion(data) {
+      return data.competitionId is string && data.competitionId.size() >= 1 && data.competitionId.size() <= 128 &&
+             data.promptAr is string && data.promptAr.size() >= 2 && data.promptAr.size() <= 600 &&
+             data.promptEn is string && data.promptEn.size() >= 2 && data.promptEn.size() <= 600 &&
+             (!('codeSnippet' in data) || (data.codeSnippet is string && data.codeSnippet.size() <= 1000)) &&
+             data.optionsAr is list && data.optionsAr.size() >= 2 && data.optionsAr.size() <= 6 &&
+             data.optionsEn is list && data.optionsEn.size() >= 2 && data.optionsEn.size() <= 6 &&
+             data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex < data.optionsAr.size() &&
+             data.points is int && data.points >= 1 && data.points <= 500 &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 500 &&
+             data.visibility == 'public';
+    }
+
+    function isValidGameResult(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.competitionId is string && data.competitionId.size() >= 1 && data.competitionId.size() <= 128 &&
+             (!('competitionTitle' in data) || (data.competitionTitle is string && data.competitionTitle.size() <= 140)) &&
+             data.score is int && data.score >= 0 && data.score <= 10000 &&
+             data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 200 &&
+             data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 200 &&
+             data.attemptNumber is int && data.attemptNumber >= 1 && data.attemptNumber <= 100 &&
+             (!('wonCouponCode' in data) || (data.wonCouponCode is string && data.wonCouponCode.size() <= 64)) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidUserPoints(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayAlias is string && data.displayAlias.size() >= 1 && data.displayAlias.size() <= 40 &&
+             data.totalPoints is int && data.totalPoints >= 0 && data.totalPoints <= 1000000 &&
+             data.weeklyPoints is int && data.weeklyPoints >= 0 && data.weeklyPoints <= 1000000 &&
+             data.monthlyPoints is int && data.monthlyPoints >= 0 && data.monthlyPoints <= 1000000 &&
+             data.winsCount is int && data.winsCount >= 0 && data.winsCount <= 10000 &&
+             (!('lastAwardedResultId' in data) || (data.lastAwardedResultId is string && data.lastAwardedResultId.size() <= 128)) &&
+             data.visibility == 'public' &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCoupon(data) {
+      return data.code is string && data.code.size() >= 3 && data.code.size() <= 64 &&
+             data.ownerUid is string && data.ownerUid.size() <= 128 &&
+             data.discountType in ['percent', 'fixed'] &&
+             data.discountValue is number && data.discountValue >= 1 && data.discountValue <= 10000 &&
+             (data.discountType != 'percent' || data.discountValue <= 100) &&
+             data.expiresAtEpochMs is int && data.expiresAtEpochMs > 0 &&
+             isValidBoundedStringList(data.applicableServiceIds, 25) &&
+             data.maxUses is int && data.maxUses >= 1 && data.maxUses <= 10000 &&
+             data.usedCount is int && data.usedCount >= 0 && data.usedCount <= data.maxUses &&
+             isValidBoundedStringList(data.usedByUids, 200) &&
+             data.isActive is bool &&
+             (!('termsAr' in data) || (data.termsAr is string && data.termsAr.size() <= 400)) &&
+             (!('termsEn' in data) || (data.termsEn is string && data.termsEn.size() <= 400)) &&
+             (!('sourceCompetitionId' in data) || (data.sourceCompetitionId is string && data.sourceCompetitionId.size() <= 128)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSocialLink(data) {
+      return data.platform in ['instagram', 'tiktok', 'facebook', 'youtube', 'snapchat', 'linkedin', 'email'] &&
+             data.url is string && data.url.size() <= 300 &&
+             (
+               data.url == '' ||
+               data.url.matches('^https://.*') ||
+               (data.platform == 'email' && data.url.matches('^mailto:.*@.*'))
+             ) &&
+             (!('handle' in data) || (data.handle is string && data.handle.size() <= 100)) &&
+             data.visibility == 'public' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWebsiteSettings(data) {
+      return data.url is string && data.url.size() <= 300 &&
+             (data.url == '' || data.url.matches('^https://.*')) &&
+             data.titleAr is string && data.titleAr.size() >= 2 && data.titleAr.size() <= 120 &&
+             data.titleEn is string && data.titleEn.size() >= 2 && data.titleEn.size() <= 120 &&
+             data.descriptionAr is string && data.descriptionAr.size() >= 2 && data.descriptionAr.size() <= 600 &&
+             data.descriptionEn is string && data.descriptionEn.size() >= 2 && data.descriptionEn.size() <= 600 &&
+             data.visibility == 'public' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotification(data) {
+      return data.targetUid is string && data.targetUid.size() >= 1 && data.targetUid.size() <= 128 &&
+             data.titleAr is string && data.titleAr.size() >= 1 && data.titleAr.size() <= 140 &&
+             data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 140 &&
+             data.bodyAr is string && data.bodyAr.size() >= 1 && data.bodyAr.size() <= 600 &&
+             data.bodyEn is string && data.bodyEn.size() >= 1 && data.bodyEn.size() <= 600 &&
+             data.category in ['request', 'project', 'coupon', 'competition', 'news', 'system'] &&
+             data.isRead is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidServiceReview(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.reviewerName is string && data.reviewerName.size() >= 1 && data.reviewerName.size() <= 80 &&
+             data.requestId is string && data.requestId.size() >= 1 && data.requestId.size() <= 128 &&
+             data.serviceTitle is string && data.serviceTitle.size() >= 1 && data.serviceTitle.size() <= 140 &&
+             data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+             data.comment is string && data.comment.size() >= 2 && data.comment.size() <= 800 &&
+             data.isPublished is bool &&
+             data.visibility in ['public', 'pending'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidManagedFile(data) {
+      return data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
+             data.fileType in ['image', 'document', 'deliverable', 'design', 'code'] &&
+             (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 100)) &&
+             (!('url' in data) || (data.url is string && data.url.size() <= 500)) &&
+             data.departmentId is string && data.departmentId.size() >= 1 && data.departmentId.size() <= 64 &&
+             (!('projectId' in data) || (data.projectId is string && data.projectId.size() <= 128)) &&
+             (!('taskId' in data) || (data.taskId is string && data.taskId.size() <= 128)) &&
+             (!('clientUid' in data) || (data.clientUid is string && data.clientUid.size() <= 128)) &&
+             data.uploadedBy is string && data.uploadedBy.size() >= 1 && data.uploadedBy.size() <= 128 &&
+             data.accessScope in ['admin', 'staff', 'department', 'client'] &&
+             isValidBoundedStringList(data.memberUids, 30) && data.memberUids.size() >= 1 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidActivityLog(data) {
+      return data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+             data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80 &&
+             data.actionType is string && data.actionType.size() >= 2 && data.actionType.size() <= 80 &&
+             data.targetSummary is string && data.targetSummary.size() >= 2 && data.targetSummary.size() <= 300 &&
+             (!('departmentId' in data) || (data.departmentId is string && data.departmentId.size() <= 64)) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidFaqItem(data) {
+      return data.questionAr is string && data.questionAr.size() >= 2 && data.questionAr.size() <= 250 &&
+             data.questionEn is string && data.questionEn.size() >= 2 && data.questionEn.size() <= 250 &&
+             data.answerAr is string && data.answerAr.size() >= 2 && data.answerAr.size() <= 1200 &&
+             data.answerEn is string && data.answerEn.size() >= 2 && data.answerEn.size() <= 1200 &&
+             data.category in ['services', 'requests', 'workflow', 'competitions', 'coupons'] &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 500 &&
+             data.visibility == 'public' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- COLLECTIONS ---
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrappedAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'role', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'bio', 'skills', 'role', 'departmentId', 'jobTitle', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming()) &&
+                       (
+                         (isOwner(userId) && incoming().role == 'CLIENT' && !('departmentId' in incoming())) ||
+                         isAdmin()
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().email == existing().email &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (
+                           isOwner(userId) &&
+                           incoming().role == existing().role &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'bio', 'skills', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isAdmin() &&
+                       isValidId(userId) &&
+                       incoming().userId == userId &&
+                       incoming().grantedBy == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'grantedBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'grantedBy', 'createdAt']) &&
+                       isValidAdminRegistry(incoming());
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    match /departments/{departmentId} {
+      allow get: if isSignedIn() && isValidId(departmentId) && resource.data.visibility == 'public';
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+      allow create: if isAdmin() && isValidId(departmentId) &&
+                       incoming().keys().hasAll(['nameAr', 'nameEn', 'leadNameAr', 'leadNameEn', 'descriptionAr', 'descriptionEn', 'sortOrder', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['nameAr', 'nameEn', 'leadNameAr', 'leadNameEn', 'descriptionAr', 'descriptionEn', 'tasksSummaryAr', 'tasksSummaryEn', 'sortOrder', 'visibility', 'createdAt', 'updatedAt']) &&
+                       isValidDepartment(incoming());
+      allow update: if isAdmin() && isValidId(departmentId) &&
+                       isValidDepartment(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['nameAr', 'nameEn', 'leadNameAr', 'leadNameEn', 'descriptionAr', 'descriptionEn', 'tasksSummaryAr', 'tasksSummaryEn', 'sortOrder', 'visibility', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(departmentId);
+    }
+
+    match /team_members/{memberId} {
+      allow get: if isSignedIn() && isValidId(memberId) && resource.data.visibility == 'public';
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+      allow create: if isAdmin() && isValidId(memberId) &&
+                       incoming().keys().hasAll(['nameAr', 'nameEn', 'roleTitleAr', 'roleTitleEn', 'departmentId', 'isLead', 'sortOrder', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['nameAr', 'nameEn', 'roleTitleAr', 'roleTitleEn', 'bioAr', 'bioEn', 'skills', 'photoUrl', 'departmentId', 'isLead', 'sortOrder', 'visibility', 'createdAt', 'updatedAt']) &&
+                       isValidTeamMember(incoming());
+      allow update: if isAdmin() && isValidId(memberId) &&
+                       isValidTeamMember(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['nameAr', 'nameEn', 'roleTitleAr', 'roleTitleEn', 'bioAr', 'bioEn', 'skills', 'photoUrl', 'departmentId', 'isLead', 'sortOrder', 'visibility', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(memberId);
+    }
+
+    match /services/{serviceId} {
+      allow get: if isSignedIn() && isValidId(serviceId) && resource.data.visibility == 'public';
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+      allow create: if isAdmin() && isValidId(serviceId) &&
+                       incoming().keys().hasAll(['titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'departmentId', 'iconKey', 'sortOrder', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'featuresAr', 'featuresEn', 'priceAmount', 'priceCurrency', 'estimatedDurationAr', 'estimatedDurationEn', 'imageUrl', 'departmentId', 'iconKey', 'sortOrder', 'visibility', 'createdAt', 'updatedAt']) &&
+                       isValidServiceOffering(incoming());
+      allow update: if isAdmin() && isValidId(serviceId) &&
+                       isValidServiceOffering(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'featuresAr', 'featuresEn', 'priceAmount', 'priceCurrency', 'estimatedDurationAr', 'estimatedDurationEn', 'imageUrl', 'departmentId', 'iconKey', 'sortOrder', 'visibility', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(serviceId);
+    }
+
+    match /service_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isBootstrappedAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'new' &&
+                       incoming().keys().hasAll(['userId', 'trackingCode', 'requesterName', 'contactInfo', 'requestKind', 'serviceType', 'description', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'trackingCode', 'requesterName', 'contactInfo', 'requestKind', 'serviceId', 'serviceType', 'description', 'requirements', 'notes', 'attachmentName', 'attachmentUrl', 'attachmentMimeType', 'couponCode', 'discountAmount', 'quotedPrice', 'finalPrice', 'quotedDuration', 'status', 'adminNotes', 'clientFeedback', 'assignedDeptId', 'createdAt', 'updatedAt']) &&
+                       isValidServiceRequest(incoming()) &&
+                       (
+                         !('couponCode' in incoming()) ||
+                         exists(/databases/$(database)/documents/coupons/$(incoming().couponCode))
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       isValidServiceRequest(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().trackingCode == existing().trackingCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'quotedPrice', 'finalPrice', 'quotedDuration', 'adminNotes', 'assignedDeptId', 'updatedAt'])) ||
+                         (
+                           existing().userId == request.auth.uid &&
+                           existing().status == 'new' &&
+                           incoming().status == 'new' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['requesterName', 'contactInfo', 'requestKind', 'serviceId', 'serviceType', 'description', 'requirements', 'notes', 'attachmentName', 'attachmentUrl', 'attachmentMimeType', 'updatedAt'])
+                         ) ||
+                         (
+                           existing().userId == request.auth.uid &&
+                           existing().status == 'awaiting_client_approval' &&
+                           incoming().status in ['in_progress', 'rejected_or_cancelled'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'clientFeedback', 'updatedAt'])
+                         ) ||
+                         (
+                           existing().userId == request.auth.uid &&
+                           existing().status in ['in_progress', 'completed'] &&
+                           incoming().status == 'needs_revision' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'clientFeedback', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    match /workspace_projects/{projectId} {
+      allow get: if isSignedIn() && isValidId(projectId) && (
+        isAdmin() ||
+        request.auth.uid in resource.data.memberUids ||
+        (('clientId' in resource.data) && resource.data.clientId == request.auth.uid)
+      );
+      allow list: if isBootstrappedAdmin() || (
+        isSignedIn() && (
+          request.auth.uid in resource.data.memberUids ||
+          (('clientId' in resource.data) && resource.data.clientId == request.auth.uid)
+        )
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(projectId) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll(['title', 'description', 'departmentId', 'leadUid', 'memberUids', 'progressPercent', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'description', 'departmentId', 'leadUid', 'clientId', 'memberUids', 'progressPercent', 'status', 'dueDateText', 'deliverableName', 'deliverableUrl', 'clientFeedback', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       isValidWorkspaceProject(incoming()) &&
+                       (isAdmin() || isDeptLead(incoming().departmentId));
+
+      allow update: if isSignedIn() &&
+                       isValidId(projectId) &&
+                       isValidWorkspaceProject(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (
+                           (isAdmin() || isDeptLead(existing().departmentId)) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'departmentId', 'leadUid', 'clientId', 'memberUids', 'progressPercent', 'status', 'dueDateText', 'deliverableName', 'deliverableUrl', 'updatedAt'])
+                         ) ||
+                         (
+                           request.auth.uid in existing().memberUids &&
+                           existing().status != 'completed' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['progressPercent', 'status', 'deliverableName', 'deliverableUrl', 'updatedAt'])
+                         ) ||
+                         (
+                           ('clientId' in existing()) &&
+                           existing().clientId == request.auth.uid &&
+                           incoming().status == 'needs_revision' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'clientFeedback', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isAdmin() && isValidId(projectId);
+    }
+
+    match /tasks/{taskId} {
+      allow get: if isSignedIn() && isValidId(taskId) && (
+        isAdmin() ||
+        request.auth.uid in resource.data.memberUids ||
+        resource.data.assigneeUid == request.auth.uid
+      );
+      allow list: if isBootstrappedAdmin() || (
+        isSignedIn() && (
+          request.auth.uid in resource.data.memberUids ||
+          resource.data.assigneeUid == request.auth.uid
+        )
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(taskId) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll(['title', 'description', 'departmentId', 'assigneeUid', 'assigneeName', 'createdBy', 'dueDateText', 'priority', 'status', 'memberUids', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'description', 'notes', 'projectId', 'departmentId', 'assigneeUid', 'assigneeName', 'createdBy', 'dueDateText', 'priority', 'status', 'attachmentName', 'attachmentUrl', 'attachmentMimeType', 'memberUids', 'createdAt', 'updatedAt']) &&
+                       isValidTeamTask(incoming()) &&
+                       (isAdmin() || isDeptLead(incoming().departmentId));
+
+      allow update: if isSignedIn() &&
+                       isValidId(taskId) &&
+                       isValidTeamTask(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (
+                           (isAdmin() || isDeptLead(existing().departmentId)) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'notes', 'projectId', 'departmentId', 'assigneeUid', 'assigneeName', 'dueDateText', 'priority', 'status', 'attachmentName', 'attachmentUrl', 'attachmentMimeType', 'memberUids', 'updatedAt'])
+                         ) ||
+                         (
+                           (existing().assigneeUid == request.auth.uid || request.auth.uid in existing().memberUids) &&
+                           existing().status != 'completed' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'attachmentName', 'attachmentUrl', 'attachmentMimeType', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(taskId) && (isAdmin() || isDeptLead(existing().departmentId));
+    }
+
+    match /portfolio_projects/{projectId} {
+      allow get: if isSignedIn() && isValidId(projectId) && resource.data.visibility == 'public';
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+      allow create: if isAdmin() && isValidId(projectId) &&
+                       incoming().keys().hasAll(['titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'projectTypeAr', 'projectTypeEn', 'departmentId', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'projectTypeAr', 'projectTypeEn', 'servicesUsedAr', 'servicesUsedEn', 'projectStatus', 'completionDateText', 'departmentId', 'imageUrl', 'visibility', 'createdAt', 'updatedAt']) &&
+                       isValidPortfolioProject(incoming());
+      allow update: if isAdmin() && isValidId(projectId) &&
+                       isValidPortfolioProject(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'projectTypeAr', 'projectTypeEn', 'servicesUsedAr', 'servicesUsedEn', 'projectStatus', 'completionDateText', 'departmentId', 'imageUrl', 'visibility', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(projectId);
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isSignedIn() && isValidId(announcementId) && resource.data.visibility == 'public';
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+      allow create: if isAdmin() && isValidId(announcementId) &&
+                       incoming().keys().hasAll(['titleAr', 'titleEn', 'bodyAr', 'bodyEn', 'category', 'authorName', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['titleAr', 'titleEn', 'bodyAr', 'bodyEn', 'category', 'authorName', 'visibility', 'createdAt', 'updatedAt']) &&
+                       isValidAnnouncement(incoming());
+      allow update: if isAdmin() && isValidId(announcementId) &&
+                       isValidAnnouncement(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['titleAr', 'titleEn', 'bodyAr', 'bodyEn', 'category', 'authorName', 'visibility', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(announcementId);
+    }
+
+    match /competitions/{compId} {
+      allow get: if isSignedIn() && isValidId(compId) && resource.data.visibility == 'public';
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+      allow create: if isAdmin() && isValidId(compId) &&
+                       incoming().keys().hasAll(['titleAr', 'titleEn', 'instructionsAr', 'instructionsEn', 'category', 'maxAttempts', 'passingPoints', 'maxScore', 'rewardDiscountType', 'rewardDiscountValue', 'rewardValidDays', 'rewardApplicableServiceIds', 'isActive', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['titleAr', 'titleEn', 'instructionsAr', 'instructionsEn', 'category', 'cadence', 'startTimeText', 'endTimeText', 'maxAttempts', 'passingPoints', 'maxScore', 'rewardDiscountType', 'rewardDiscountValue', 'rewardValidDays', 'rewardApplicableServiceIds', 'isActive', 'visibility', 'createdAt', 'updatedAt']) &&
+                       isValidCompetition(incoming());
+      allow update: if isAdmin() && isValidId(compId) &&
+                       isValidCompetition(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['titleAr', 'titleEn', 'instructionsAr', 'instructionsEn', 'category', 'cadence', 'startTimeText', 'endTimeText', 'maxAttempts', 'passingPoints', 'maxScore', 'rewardDiscountType', 'rewardDiscountValue', 'rewardValidDays', 'rewardApplicableServiceIds', 'isActive', 'visibility', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(compId);
+
+      match /questions/{questionId} {
+        allow get: if isSignedIn() && isValidId(compId) && isValidId(questionId) && resource.data.visibility == 'public';
+        allow list: if isSignedIn() && resource.data.visibility == 'public';
+        allow create: if isAdmin() && isValidId(compId) && isValidId(questionId) &&
+                         incoming().competitionId == compId &&
+                         incoming().keys().hasAll(['competitionId', 'promptAr', 'promptEn', 'optionsAr', 'optionsEn', 'correctIndex', 'points', 'sortOrder', 'visibility']) &&
+                         incoming().keys().hasOnly(['competitionId', 'promptAr', 'promptEn', 'codeSnippet', 'optionsAr', 'optionsEn', 'correctIndex', 'points', 'sortOrder', 'visibility']) &&
+                         isValidQuestion(incoming());
+        allow update: if isAdmin() && isValidId(compId) && isValidId(questionId) &&
+                         incoming().competitionId == existing().competitionId &&
+                         isValidQuestion(incoming());
+        allow delete: if isAdmin() && isValidId(compId) && isValidId(questionId);
+      }
+    }
+
+    match /game_results/{resultId} {
+      allow get: if isSignedIn() && isValidId(resultId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isBootstrappedAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(resultId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'competitionId', 'score', 'correctCount', 'totalQuestions', 'attemptNumber', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'competitionId', 'competitionTitle', 'score', 'correctCount', 'totalQuestions', 'attemptNumber', 'wonCouponCode', 'createdAt']) &&
+                       isValidGameResult(incoming()) &&
+                       exists(/databases/$(database)/documents/competitions/$(incoming().competitionId)) &&
+                       get(/databases/$(database)/documents/competitions/$(incoming().competitionId)).data.isActive == true &&
+                       incoming().attemptNumber <= get(/databases/$(database)/documents/competitions/$(incoming().competitionId)).data.maxAttempts &&
+                       incoming().score <= get(/databases/$(database)/documents/competitions/$(incoming().competitionId)).data.maxScore &&
+                       (
+                         !('wonCouponCode' in incoming()) ||
+                         incoming().wonCouponCode == '' ||
+                         incoming().score >= get(/databases/$(database)/documents/competitions/$(incoming().competitionId)).data.passingPoints
+                       );
+
+      allow update, delete: if isAdmin() && isValidId(resultId);
+    }
+
+    match /user_points/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && resource.data.visibility == 'public';
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayAlias', 'totalPoints', 'weeklyPoints', 'monthlyPoints', 'winsCount', 'visibility', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayAlias', 'totalPoints', 'weeklyPoints', 'monthlyPoints', 'winsCount', 'lastAwardedResultId', 'visibility', 'updatedAt']) &&
+                       isValidUserPoints(incoming()) &&
+                       (
+                         isAdmin() ||
+                         (
+                           incoming().totalPoints <= 1000 &&
+                           incoming().weeklyPoints <= 1000 &&
+                           incoming().monthlyPoints <= 1000 &&
+                           incoming().winsCount <= 1
+                         )
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserPoints(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       (
+                         isAdmin() ||
+                         (
+                           isOwner(userId) &&
+                           ('lastAwardedResultId' in incoming()) &&
+                           incoming().lastAwardedResultId != existing().get('lastAwardedResultId', '') &&
+                           existsAfter(/databases/$(database)/documents/game_results/$(incoming().lastAwardedResultId)) &&
+                           getAfter(/databases/$(database)/documents/game_results/$(incoming().lastAwardedResultId)).data.userId == request.auth.uid &&
+                           incoming().totalPoints >= existing().totalPoints &&
+                           incoming().totalPoints <= existing().totalPoints + 1000 &&
+                           incoming().weeklyPoints <= existing().weeklyPoints + 1000 &&
+                           incoming().monthlyPoints <= existing().monthlyPoints + 1000 &&
+                           incoming().winsCount <= existing().winsCount + 1
+                         )
+                       );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /coupons/{couponId} {
+      allow get: if isSignedIn() && isValidId(couponId) && (
+        isAdmin() ||
+        resource.data.ownerUid == request.auth.uid ||
+        resource.data.ownerUid == ''
+      );
+      allow list: if isBootstrappedAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(couponId) &&
+                       incoming().code == couponId &&
+                       incoming().keys().hasAll(['code', 'ownerUid', 'discountType', 'discountValue', 'expiresAtEpochMs', 'applicableServiceIds', 'maxUses', 'usedCount', 'usedByUids', 'isActive', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['code', 'ownerUid', 'discountType', 'discountValue', 'expiresAtEpochMs', 'applicableServiceIds', 'maxUses', 'usedCount', 'usedByUids', 'isActive', 'termsAr', 'termsEn', 'sourceCompetitionId', 'createdAt', 'updatedAt']) &&
+                       isValidCoupon(incoming()) &&
+                       (
+                         isAdmin() ||
+                         (
+                           incoming().ownerUid == request.auth.uid &&
+                           incoming().usedCount == 0 &&
+                           incoming().usedByUids.size() == 0 &&
+                           incoming().maxUses == 1 &&
+                           incoming().isActive == true &&
+                           ('sourceCompetitionId' in incoming()) &&
+                           exists(/databases/$(database)/documents/competitions/$(incoming().sourceCompetitionId)) &&
+                           get(/databases/$(database)/documents/competitions/$(incoming().sourceCompetitionId)).data.isActive == true &&
+                           incoming().discountType == get(/databases/$(database)/documents/competitions/$(incoming().sourceCompetitionId)).data.rewardDiscountType &&
+                           incoming().discountValue == get(/databases/$(database)/documents/competitions/$(incoming().sourceCompetitionId)).data.rewardDiscountValue
+                         )
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(couponId) &&
+                       isValidCoupon(incoming()) &&
+                       incoming().code == existing().code &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().discountType == existing().discountType &&
+                       incoming().discountValue == existing().discountValue &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (
+                           (existing().ownerUid == request.auth.uid || existing().ownerUid == '') &&
+                           existing().isActive == true &&
+                           existing().usedCount < existing().maxUses &&
+                           existing().expiresAtEpochMs > request.time.toMillis() &&
+                           !(request.auth.uid in existing().usedByUids) &&
+                           incoming().usedCount == existing().usedCount + 1 &&
+                           incoming().usedByUids.size() == existing().usedByUids.size() + 1 &&
+                           request.auth.uid in incoming().usedByUids &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'usedByUids', 'isActive', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isAdmin() && isValidId(couponId);
+    }
+
+    match /social_links/{platformId} {
+      allow get: if isSignedIn() && isValidId(platformId) && resource.data.visibility == 'public';
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+      allow create: if isAdmin() && isValidId(platformId) &&
+                       incoming().platform == platformId &&
+                       incoming().keys().hasAll(['platform', 'url', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['platform', 'url', 'handle', 'visibility', 'createdAt', 'updatedAt']) &&
+                       isValidSocialLink(incoming());
+      allow update: if isAdmin() && isValidId(platformId) &&
+                       isValidSocialLink(incoming()) &&
+                       incoming().platform == existing().platform &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['url', 'handle', 'visibility', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(platformId);
+    }
+
+    match /website_settings/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && resource.data.visibility == 'public';
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+      allow create: if isAdmin() && isValidId(docId) &&
+                       incoming().keys().hasAll(['url', 'titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['url', 'titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'visibility', 'createdAt', 'updatedAt']) &&
+                       isValidWebsiteSettings(incoming());
+      allow update: if isAdmin() && isValidId(docId) &&
+                       isValidWebsiteSettings(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['url', 'titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'visibility', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (
+        isAdmin() ||
+        resource.data.targetUid == request.auth.uid ||
+        resource.data.targetUid == 'all'
+      );
+      allow list: if isBootstrappedAdmin() || (
+        isSignedIn() && (
+          resource.data.targetUid == request.auth.uid ||
+          resource.data.targetUid == 'all'
+        )
+      );
+      allow create: if isSignedIn() && isValidId(notificationId) &&
+                       incoming().keys().hasAll(['targetUid', 'titleAr', 'titleEn', 'bodyAr', 'bodyEn', 'category', 'isRead', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['targetUid', 'titleAr', 'titleEn', 'bodyAr', 'bodyEn', 'category', 'isRead', 'createdAt', 'updatedAt']) &&
+                       isValidNotification(incoming()) &&
+                       (isAdmin() || incoming().targetUid == request.auth.uid);
+      allow update: if isSignedIn() && isValidId(notificationId) &&
+                       isValidNotification(incoming()) &&
+                       incoming().targetUid == existing().targetUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (
+                           existing().targetUid == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAt'])
+                         )
+                       );
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    match /reviews/{reviewId} {
+      allow get: if isSignedIn() && isValidId(reviewId) && (
+        isAdmin() ||
+        resource.data.visibility == 'public' ||
+        resource.data.userId == request.auth.uid
+      );
+      allow list: if isBootstrappedAdmin() || (
+        isSignedIn() && (
+          resource.data.visibility == 'public' ||
+          resource.data.userId == request.auth.uid
+        )
+      );
+      allow create: if isSignedIn() && isValidId(reviewId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'reviewerName', 'requestId', 'serviceTitle', 'rating', 'comment', 'isPublished', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'reviewerName', 'requestId', 'serviceTitle', 'rating', 'comment', 'isPublished', 'visibility', 'createdAt', 'updatedAt']) &&
+                       isValidServiceReview(incoming()) &&
+                       exists(/databases/$(database)/documents/service_requests/$(incoming().requestId)) &&
+                       get(/databases/$(database)/documents/service_requests/$(incoming().requestId)).data.userId == request.auth.uid &&
+                       get(/databases/$(database)/documents/service_requests/$(incoming().requestId)).data.status == 'completed' &&
+                       (isAdmin() || (incoming().isPublished == false && incoming().visibility == 'pending'));
+      allow update: if isAdmin() && isValidId(reviewId) &&
+                       isValidServiceReview(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['isPublished', 'visibility', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(reviewId) && (isAdmin() || existing().userId == request.auth.uid);
+    }
+
+    match /files/{fileId} {
+      allow get: if isSignedIn() && isValidId(fileId) && (
+        isAdmin() ||
+        request.auth.uid in resource.data.memberUids ||
+        (('clientUid' in resource.data) && resource.data.clientUid == request.auth.uid)
+      );
+      allow list: if isBootstrappedAdmin() || (
+        isSignedIn() && (
+          request.auth.uid in resource.data.memberUids ||
+          (('clientUid' in resource.data) && resource.data.clientUid == request.auth.uid)
+        )
+      );
+      allow create: if isSignedIn() && isValidId(fileId) &&
+                       incoming().uploadedBy == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().keys().hasAll(['fileName', 'fileType', 'departmentId', 'uploadedBy', 'accessScope', 'memberUids', 'createdAt']) &&
+                       incoming().keys().hasOnly(['fileName', 'fileType', 'mimeType', 'url', 'departmentId', 'projectId', 'taskId', 'clientUid', 'uploadedBy', 'accessScope', 'memberUids', 'createdAt']) &&
+                       isValidManagedFile(incoming()) &&
+                       (isAdmin() || isTeamMember());
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(fileId) && (isAdmin() || existing().uploadedBy == request.auth.uid);
+    }
+
+    match /activity_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (isAdmin() || resource.data.actorUid == request.auth.uid);
+      allow list: if isBootstrappedAdmin() || (isSignedIn() && resource.data.actorUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(logId) &&
+                       incoming().actorUid == request.auth.uid &&
+                       incoming().keys().hasAll(['actorUid', 'actorName', 'actionType', 'targetSummary', 'createdAt']) &&
+                       incoming().keys().hasOnly(['actorUid', 'actorName', 'actionType', 'targetSummary', 'departmentId', 'createdAt']) &&
+                       isValidActivityLog(incoming()) &&
+                       (isAdmin() || isTeamMember());
+      allow update, delete: if false;
+    }
+
+    match /faqs/{faqId} {
+      allow get: if isSignedIn() && isValidId(faqId) && resource.data.visibility == 'public';
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+      allow create: if isAdmin() && isValidId(faqId) &&
+                       incoming().keys().hasAll(['questionAr', 'questionEn', 'answerAr', 'answerEn', 'category', 'sortOrder', 'visibility', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['questionAr', 'questionEn', 'answerAr', 'answerEn', 'category', 'sortOrder', 'visibility', 'createdAt', 'updatedAt']) &&
+                       isValidFaqItem(incoming());
+      allow update: if isAdmin() && isValidId(faqId) &&
+                       isValidFaqItem(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['questionAr', 'questionEn', 'answerAr', 'answerEn', 'category', 'sortOrder', 'visibility', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(faqId);
+    }
+  }
+}

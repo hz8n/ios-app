@@ -1,0 +1,47 @@
+ROBOT IT — حزمة بناء iPhone
+============================
+
+هذه الحزمة تُبنى على macOS فقط. لا يمكن بناء IPA على Linux.
+أي جهاز Mac عليه Xcode + Flutter يكفي. لا تحتاج حساب Apple لإنشاء الملف،
+لكنك تحتاج حساب Apple لتثبيته على iPhone.
+
+الخطوات على جهاز Mac
+--------------------
+1) ثبّت Xcode من App Store، وافتحه مرة واحدة، ثم:
+     sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+     sudo xcodebuild -license accept
+
+2) ثبّت Flutter 3.50.2 (أو أحدث) وCocoaPods:
+     brew install --cask flutter
+     brew install cocoapods
+   أو ثبّت Flutter يدويًا من:
+     https://docs.flutter.dev/get-started/install/macos
+
+3) انقل ROBOT-IT-iOS-source.zip إلى الـMac وفكّ الضغط:
+     unzip ROBOT-IT-iOS-source.zip
+     cd robot_it_flutter
+
+4) شغّل سكربت البناء:
+     ./BUILD_IPA_ON_MAC.sh
+
+   الناتج:
+     build/ios/ipa/ROBOT-IT-unsigned.ipa
+
+5) لتثبيته على iPhone:
+   - استخدم Sideloadly على Windows أو Mac، أو AltStore.
+   - وقّع الملف بحساب Apple (المجاني يكفي، لكن التطبيق ينتهي بعد 7 أيام).
+
+إذا كان لديك حساب Apple Developer مدفوع وتريد نسخة موقّعة/TestFlight:
+     ./BUILD_IPA_ON_MAC.sh signed
+   أو افتح:
+     open ios/Runner.xcworkspace
+   واختر Team من Signing & Capabilities، ثم:
+     flutter build ipa --release
+   الناتج: build/ios/ipa/robot_it.ipa
+
+بيانات المشروع
+--------------
+Bundle ID: com.robotit.robotit
+اسم التطبيق: ROBOT IT
+أقل إصدار iOS: 15.0
+المطوّر: Al3rab

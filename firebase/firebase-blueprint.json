@@ -1,0 +1,466 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with RBAC role, bio, skills, and points summary.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "bio": { "type": "string" },
+        "skills": { "type": "array" },
+        "role": { "type": "string", "enum": ["ADMIN", "DEPT_LEAD", "TEAM_MEMBER", "CLIENT"] },
+        "departmentId": { "type": "string" },
+        "jobTitle": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "AdminRegistry": {
+      "title": "AdminRegistry",
+      "description": "Trusted registry document marking an additional general manager UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "grantedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "grantedBy", "createdAt"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "Company department managed by Admin.",
+      "type": "object",
+      "properties": {
+        "nameAr": { "type": "string" },
+        "nameEn": { "type": "string" },
+        "leadNameAr": { "type": "string" },
+        "leadNameEn": { "type": "string" },
+        "descriptionAr": { "type": "string" },
+        "descriptionEn": { "type": "string" },
+        "tasksSummaryAr": { "type": "string" },
+        "tasksSummaryEn": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nameAr", "nameEn", "leadNameAr", "leadNameEn", "descriptionAr", "descriptionEn", "sortOrder", "visibility", "createdAt", "updatedAt"]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "Official team member entry displayed in public Team directory.",
+      "type": "object",
+      "properties": {
+        "nameAr": { "type": "string" },
+        "nameEn": { "type": "string" },
+        "roleTitleAr": { "type": "string" },
+        "roleTitleEn": { "type": "string" },
+        "bioAr": { "type": "string" },
+        "bioEn": { "type": "string" },
+        "skills": { "type": "array" },
+        "photoUrl": { "type": "string" },
+        "departmentId": { "type": "string" },
+        "isLead": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nameAr", "nameEn", "roleTitleAr", "roleTitleEn", "departmentId", "isLead", "sortOrder", "visibility", "createdAt", "updatedAt"]
+    },
+    "ServiceOffering": {
+      "title": "ServiceOffering",
+      "description": "Company service item managed by Admin with optional real price and estimated duration.",
+      "type": "object",
+      "properties": {
+        "titleAr": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "descriptionAr": { "type": "string" },
+        "descriptionEn": { "type": "string" },
+        "featuresAr": { "type": "array" },
+        "featuresEn": { "type": "array" },
+        "priceAmount": { "type": "number" },
+        "priceCurrency": { "type": "string" },
+        "estimatedDurationAr": { "type": "string" },
+        "estimatedDurationEn": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "departmentId": { "type": "string" },
+        "iconKey": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleAr", "titleEn", "descriptionAr", "descriptionEn", "departmentId", "iconKey", "sortOrder", "visibility", "createdAt", "updatedAt"]
+    },
+    "ServiceRequest": {
+      "title": "ServiceRequest",
+      "description": "Client service request with tracking code, requirements, quotes, and coupon discount validation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "trackingCode": { "type": "string" },
+        "requesterName": { "type": "string" },
+        "contactInfo": { "type": "string" },
+        "requestKind": { "type": "string", "enum": ["service", "contact"] },
+        "serviceId": { "type": "string" },
+        "serviceType": { "type": "string" },
+        "description": { "type": "string" },
+        "requirements": { "type": "string" },
+        "notes": { "type": "string" },
+        "attachmentName": { "type": "string" },
+        "attachmentUrl": { "type": "string" },
+        "attachmentMimeType": { "type": "string" },
+        "couponCode": { "type": "string" },
+        "discountAmount": { "type": "number" },
+        "quotedPrice": { "type": "number" },
+        "finalPrice": { "type": "number" },
+        "quotedDuration": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["new", "in_review", "awaiting_client_approval", "in_progress", "needs_revision", "completed", "rejected_or_cancelled"]
+        },
+        "adminNotes": { "type": "string" },
+        "clientFeedback": { "type": "string" },
+        "assignedDeptId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "trackingCode", "requesterName", "contactInfo", "requestKind", "serviceType", "description", "status", "createdAt", "updatedAt"]
+    },
+    "WorkspaceProject": {
+      "title": "WorkspaceProject",
+      "description": "Internal and client-tracked project in Team Workspace & Client Portal.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "departmentId": { "type": "string" },
+        "leadUid": { "type": "string" },
+        "clientId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "progressPercent": { "type": "integer" },
+        "status": { "type": "string", "enum": ["planning", "active", "review", "needs_revision", "completed"] },
+        "dueDateText": { "type": "string" },
+        "deliverableUrl": { "type": "string" },
+        "deliverableName": { "type": "string" },
+        "clientFeedback": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "departmentId", "leadUid", "memberUids", "progressPercent", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "TeamTask": {
+      "title": "TeamTask",
+      "description": "Protected team task with assignee, due date, priority, status, notes, and attachments.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "notes": { "type": "string" },
+        "projectId": { "type": "string" },
+        "departmentId": { "type": "string" },
+        "assigneeUid": { "type": "string" },
+        "assigneeName": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "dueDateText": { "type": "string" },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "urgent"] },
+        "status": { "type": "string", "enum": ["new", "in_progress", "pending_review", "needs_revision", "completed"] },
+        "attachmentName": { "type": "string" },
+        "attachmentUrl": { "type": "string" },
+        "attachmentMimeType": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "departmentId", "assigneeUid", "assigneeName", "createdBy", "dueDateText", "priority", "status", "memberUids", "createdAt", "updatedAt"]
+    },
+    "PortfolioProject": {
+      "title": "PortfolioProject",
+      "description": "Completed or active showcase project managed by Admin.",
+      "type": "object",
+      "properties": {
+        "titleAr": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "descriptionAr": { "type": "string" },
+        "descriptionEn": { "type": "string" },
+        "projectTypeAr": { "type": "string" },
+        "projectTypeEn": { "type": "string" },
+        "servicesUsedAr": { "type": "string" },
+        "servicesUsedEn": { "type": "string" },
+        "projectStatus": { "type": "string", "enum": ["completed", "in_progress"] },
+        "completionDateText": { "type": "string" },
+        "departmentId": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleAr", "titleEn", "descriptionAr", "descriptionEn", "projectTypeAr", "projectTypeEn", "departmentId", "visibility", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Company news, projects, services, achievements, offers, competitions, or alerts.",
+      "type": "object",
+      "properties": {
+        "titleAr": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "bodyAr": { "type": "string" },
+        "bodyEn": { "type": "string" },
+        "category": { "type": "string", "enum": ["news", "project", "service", "achievement", "offer", "competition", "important"] },
+        "authorName": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleAr", "titleEn", "bodyAr", "bodyEn", "category", "authorName", "visibility", "createdAt", "updatedAt"]
+    },
+    "Competition": {
+      "title": "Competition",
+      "description": "Interactive technology quiz, puzzle, coding, bug-hunt, or speed challenge managed by Admin.",
+      "type": "object",
+      "properties": {
+        "titleAr": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "instructionsAr": { "type": "string" },
+        "instructionsEn": { "type": "string" },
+        "category": { "type": "string", "enum": ["mcq", "tech_trivia", "logic_puzzle", "coding", "bug_hunt", "speed", "weekly", "monthly"] },
+        "cadence": { "type": "string", "enum": ["standard", "weekly", "monthly"] },
+        "startTimeText": { "type": "string" },
+        "endTimeText": { "type": "string" },
+        "maxAttempts": { "type": "integer" },
+        "passingPoints": { "type": "integer" },
+        "maxScore": { "type": "integer" },
+        "rewardDiscountType": { "type": "string", "enum": ["percent", "fixed"] },
+        "rewardDiscountValue": { "type": "number" },
+        "rewardValidDays": { "type": "integer" },
+        "rewardApplicableServiceIds": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleAr", "titleEn", "instructionsAr", "instructionsEn", "category", "maxAttempts", "passingPoints", "maxScore", "rewardDiscountType", "rewardDiscountValue", "rewardValidDays", "isActive", "visibility", "createdAt", "updatedAt"]
+    },
+    "CompetitionQuestion": {
+      "title": "CompetitionQuestion",
+      "description": "Question belonging to a competition.",
+      "type": "object",
+      "properties": {
+        "competitionId": { "type": "string" },
+        "promptAr": { "type": "string" },
+        "promptEn": { "type": "string" },
+        "codeSnippet": { "type": "string" },
+        "optionsAr": { "type": "array" },
+        "optionsEn": { "type": "array" },
+        "correctIndex": { "type": "integer" },
+        "points": { "type": "integer" },
+        "sortOrder": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["public"] }
+      },
+      "required": ["competitionId", "promptAr", "promptEn", "optionsAr", "optionsEn", "correctIndex", "points", "sortOrder", "visibility"]
+    },
+    "GameResult": {
+      "title": "GameResult",
+      "description": "Immutable record of a user's competition attempt and score.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "competitionId": { "type": "string" },
+        "competitionTitle": { "type": "string" },
+        "score": { "type": "integer" },
+        "correctCount": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "attemptNumber": { "type": "integer" },
+        "wonCouponCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "competitionId", "score", "correctCount", "totalQuestions", "attemptNumber", "createdAt"]
+    },
+    "UserPoints": {
+      "title": "UserPoints",
+      "description": "Privacy-safe leaderboard summary without PII.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayAlias": { "type": "string" },
+        "totalPoints": { "type": "integer" },
+        "weeklyPoints": { "type": "integer" },
+        "monthlyPoints": { "type": "integer" },
+        "winsCount": { "type": "integer" },
+        "lastAwardedResultId": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayAlias", "totalPoints", "weeklyPoints", "monthlyPoints", "winsCount", "visibility", "updatedAt"]
+    },
+    "Coupon": {
+      "title": "Coupon",
+      "description": "Discount coupon verified against Firestore rules and expiry.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "discountType": { "type": "string", "enum": ["percent", "fixed"] },
+        "discountValue": { "type": "number" },
+        "expiresAtEpochMs": { "type": "integer" },
+        "applicableServiceIds": { "type": "array" },
+        "maxUses": { "type": "integer" },
+        "usedCount": { "type": "integer" },
+        "usedByUids": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "termsAr": { "type": "string" },
+        "termsEn": { "type": "string" },
+        "sourceCompetitionId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "ownerUid", "discountType", "discountValue", "expiresAtEpochMs", "applicableServiceIds", "maxUses", "usedCount", "usedByUids", "isActive", "createdAt", "updatedAt"]
+    },
+    "SocialLink": {
+      "title": "SocialLink",
+      "description": "Official social platform or email link configurable by Admin.",
+      "type": "object",
+      "properties": {
+        "platform": { "type": "string", "enum": ["instagram", "tiktok", "facebook", "youtube", "snapchat", "linkedin", "email"] },
+        "url": { "type": "string" },
+        "handle": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["platform", "url", "visibility", "createdAt", "updatedAt"]
+    },
+    "WebsiteSettings": {
+      "title": "WebsiteSettings",
+      "description": "Official ROBOT IT website URL and description managed by Admin.",
+      "type": "object",
+      "properties": {
+        "url": { "type": "string" },
+        "titleAr": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "descriptionAr": { "type": "string" },
+        "descriptionEn": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["url", "titleAr", "titleEn", "descriptionAr", "descriptionEn", "visibility", "createdAt", "updatedAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "In-app notification entry scoped to targetUid or all users.",
+      "type": "object",
+      "properties": {
+        "targetUid": { "type": "string" },
+        "titleAr": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "bodyAr": { "type": "string" },
+        "bodyEn": { "type": "string" },
+        "category": { "type": "string", "enum": ["request", "project", "coupon", "competition", "news", "system"] },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetUid", "titleAr", "titleEn", "bodyAr", "bodyEn", "category", "isRead", "createdAt", "updatedAt"]
+    },
+    "ServiceReview": {
+      "title": "ServiceReview",
+      "description": "Client review and star rating for a completed service.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "reviewerName": { "type": "string" },
+        "requestId": { "type": "string" },
+        "serviceTitle": { "type": "string" },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string" },
+        "isPublished": { "type": "boolean" },
+        "visibility": { "type": "string", "enum": ["public", "pending"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "reviewerName", "requestId", "serviceTitle", "rating", "comment", "isPublished", "visibility", "createdAt", "updatedAt"]
+    },
+    "ManagedFile": {
+      "title": "ManagedFile",
+      "description": "File Center entry organized by department, project, task, client, and file type.",
+      "type": "object",
+      "properties": {
+        "fileName": { "type": "string" },
+        "fileType": { "type": "string", "enum": ["image", "document", "deliverable", "design", "code"] },
+        "mimeType": { "type": "string" },
+        "url": { "type": "string" },
+        "departmentId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "taskId": { "type": "string" },
+        "clientUid": { "type": "string" },
+        "uploadedBy": { "type": "string" },
+        "accessScope": { "type": "string", "enum": ["admin", "staff", "department", "client"] },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fileName", "fileType", "departmentId", "uploadedBy", "accessScope", "memberUids", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Append-only operational audit log for authorized leadership.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actionType": { "type": "string" },
+        "targetSummary": { "type": "string" },
+        "departmentId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorName", "actionType", "targetSummary", "createdAt"]
+    },
+    "FaqItem": {
+      "title": "FaqItem",
+      "description": "Frequently Asked Question managed by Admin.",
+      "type": "object",
+      "properties": {
+        "questionAr": { "type": "string" },
+        "questionEn": { "type": "string" },
+        "answerAr": { "type": "string" },
+        "answerEn": { "type": "string" },
+        "category": { "type": "string", "enum": ["services", "requests", "workflow", "competitions", "coupons"] },
+        "sortOrder": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["questionAr", "questionEn", "answerAr", "answerEn", "category", "sortOrder", "visibility", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" } },
+    "/admins/{userId}": { "schema": { "$ref": "#/entities/AdminRegistry" } },
+    "/departments/{departmentId}": { "schema": { "$ref": "#/entities/Department" } },
+    "/team_members/{memberId}": { "schema": { "$ref": "#/entities/TeamMember" } },
+    "/services/{serviceId}": { "schema": { "$ref": "#/entities/ServiceOffering" } },
+    "/service_requests/{requestId}": { "schema": { "$ref": "#/entities/ServiceRequest" } },
+    "/workspace_projects/{projectId}": { "schema": { "$ref": "#/entities/WorkspaceProject" } },
+    "/tasks/{taskId}": { "schema": { "$ref": "#/entities/TeamTask" } },
+    "/portfolio_projects/{projectId}": { "schema": { "$ref": "#/entities/PortfolioProject" } },
+    "/announcements/{announcementId}": { "schema": { "$ref": "#/entities/Announcement" } },
+    "/competitions/{compId}": { "schema": { "$ref": "#/entities/Competition" } },
+    "/competitions/{compId}/questions/{questionId}": { "schema": { "$ref": "#/entities/CompetitionQuestion" } },
+    "/game_results/{resultId}": { "schema": { "$ref": "#/entities/GameResult" } },
+    "/user_points/{userId}": { "schema": { "$ref": "#/entities/UserPoints" } },
+    "/coupons/{couponId}": { "schema": { "$ref": "#/entities/Coupon" } },
+    "/social_links/{platformId}": { "schema": { "$ref": "#/entities/SocialLink" } },
+    "/website_settings/{docId}": { "schema": { "$ref": "#/entities/WebsiteSettings" } },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/AppNotification" } },
+    "/reviews/{reviewId}": { "schema": { "$ref": "#/entities/ServiceReview" } },
+    "/files/{fileId}": { "schema": { "$ref": "#/entities/ManagedFile" } },
+    "/activity_logs/{logId}": { "schema": { "$ref": "#/entities/ActivityLog" } },
+    "/faqs/{faqId}": { "schema": { "$ref": "#/entities/FaqItem" } }
+  }
+}

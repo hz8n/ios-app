@@ -1,0 +1,38 @@
+ROBOT IT — تثبيت ملف IPA على iPhone
+====================================
+
+الملف ROBOT-IT-unsigned.ipa غير موقّع، لذلك لا يثبّت مباشرة.
+يجب توقيعه بحساب Apple. الخيارات:
+
+1) Sideloadly (Windows / macOS)
+------------------------------
+- حمّل Sideloadly من: https://sideloadly.io
+- ثبّت iTunes (على Windows) أو استخدم macOS.
+- وصّل iPhone بالكابل واختر "Trust".
+- اسحب ROBOT-IT-unsigned.ipa داخل Sideloadly.
+- أدخل Apple ID (يُفضّل App-Specific Password).
+- اضغط Start.
+- على iPhone: Settings ← General ← VPN & Device Management
+  ثم اختر المطوّر واضغط Trust.
+
+ملاحظات:
+- الحساب المجاني: التطبيق يعمل 7 أيام ثم يحتاج إعادة توقيع.
+- الحساب المدفوع (Apple Developer Program): يعمل سنة كاملة ويمكن TestFlight.
+- إذا رفض Sideloadly معرف الحزمة، فعّل خيار تغيير Bundle ID داخل البرنامج.
+
+2) AltStore / SideStore
+-----------------------
+- ثبّت AltServer على Windows/Mac، ثم AltStore على iPhone.
+- أضف ملف IPA من داخل AltStore بعد نقل الملف إلى الجهاز.
+- التوقيع يتم بحساب Apple المجاني (7 أيام).
+
+3) TestFlight (الأفضل للتوزيع)
+------------------------------
+يتطلب حساب Apple Developer مدفوع (99$/سنة):
+- على Mac: افتح ios/Runner.xcworkspace واختر Team.
+- نفّذ: flutter build ipa --release
+- ارفع build/ios/ipa/robot_it.ipa عبر Transporter أو Xcode Organizer.
+- أضف المختبرين من App Store Connect.
+
+بدون أي توقيع: يمكنك استخدام نسخة الويب على iPhone من Safari
+ثم "إضافة إلى الشاشة الرئيسية" كحل مؤقت.

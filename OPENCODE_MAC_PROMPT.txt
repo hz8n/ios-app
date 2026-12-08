@@ -1,0 +1,92 @@
+ROBOT IT — OpenCode prompt for macOS
+====================================
+انسخ كل ما بين السطرين إلى OpenCode على جهاز الـ Mac.
+الوكيل سيثبّت المتطلبات، يبني التطبيق، وينشئ IPA غير موقّع.
+
+--- BEGIN PROMPT ---
+You are running on macOS. Build the ROBOT IT Flutter app into a real unsigned iOS IPA, verify it, and report the result. You may reply in Arabic.
+
+CONTEXT
+- App: ROBOT IT, Arabic-first Flutter app (Android + iOS + web), already implemented and tested on Linux.
+- Source archive: ~/Downloads/ROBOT-IT-iOS-source.zip
+- The archive extracts to a folder named robot_it_flutter.
+- Bundle ID: com.robotit.robotit ; display name: ROBOT IT ; iOS deployment target: 15.0.
+- Goal: produce build/ios/ipa/ROBOT-IT-unsigned.ipa and report its absolute path, size, and SHA-256.
+
+HARD RULES
+- Do not fake, rename, or hand-craft an IPA. It must be a real ZIP containing Payload/Runner.app built by Xcode.
+- Do not change app features, UI, design, localization, bundle ID, or version unless a build error requires a minimal config fix.
+- Never ask for or store an Apple ID password, app-specific password, API key, or certificate password.
+- If Xcode is missing, stop and give exact App Store installation steps. Do not attempt to build without Xcode.
+- Use non-interactive commands; for scripts use: set -euo pipefail.
+- If a command fails, show the exact error, diagnose it, fix only build/config issues, and rerun.
+
+STEP 1 — CHECK ENVIRONMENT
+Run and report:
+  sw_vers
+  uname -m
+  df -h ~
+  xcodebuild -version
+  xcode-select -p
+  flutter --version
+  pod --version
+
+STEP 2 — INSTALL PREREQUISITES (only if missing)
+- Xcode: must be installed from the Mac App Store. After installation run:
+    sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+    sudo xcodebuild -license accept
+  Do not continue until `xcodebuild -version` succeeds.
+- Homebrew (if missing):
+    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+- Flutter (if missing):
+    brew install --cask flutter
+  Then verify `flutter --version` is 3.50.x or newer.
+- CocoaPods (if missing):
+    brew install cocoapods
+- Run `flutter doctor -v`. If it reports missing iOS tooling, resolve it before building.
+
+STEP 3 — PREPARE SOURCE
+  mkdir -p ~/robot_it_build
+  unzip -q ~/Downloads/ROBOT-IT-iOS-source.zip -d ~/robot_it_build
+  cd ~/robot_it_build/robot_it_flutter
+  flutter pub get
+
+STEP 4 — BUILD UNSIGNED IPA
+Preferred:
+  chmod +x BUILD_IPA_ON_MAC.sh
+  ./BUILD_IPA_ON_MAC.sh
+
+If the script fails, do it manually:
+  flutter build ios --release --no-codesign
+  mkdir -p build/ios/ipa/Payload
+  rm -rf build/ios/ipa/Payload/Runner.app
+  cp -R build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
+  cd build/ios/ipa
+  rm -f ROBOT-IT-unsigned.ipa
+  zip -qry ROBOT-IT-unsigned.ipa Payload
+
+STEP 5 — VERIFY
+  cd ~/robot_it_build/robot_it_flutter
+  test -f build/ios/ipa/ROBOT-IT-unsigned.ipa
+  ls -lh build/ios/ipa/ROBOT-IT-unsigned.ipa
+  unzip -l build/ios/ipa/ROBOT-IT-unsigned.ipa | head -30
+  shasum -a 256 build/ios/ipa/ROBOT-IT-unsigned.ipa
+Confirm the archive contains Payload/Runner.app and the app binary.
+
+STEP 6 — REPORT
+Report in Arabic:
+- absolute IPA path
+- file size
+- SHA-256
+- iOS/Xcode/Flutter versions used
+- exact next step to install with Sideloadly or AltStore
+
+OPTIONAL SIGNED BUILD
+Only if a paid Apple Developer team is already configured in Xcode:
+  open ios/Runner.xcworkspace
+  # Select Runner target -> Signing & Capabilities -> choose Team
+  flutter build ipa --release
+Then report build/ios/ipa/*.ipa. If no team is configured, skip this and explain that an Apple Developer account is required for a signed IPA/TestFlight. Do not attempt to bypass signing.
+
+If anything is missing (Xcode, Apple team, source archive), stop and ask me for the specific missing item instead of guessing.
+--- END PROMPT ---
