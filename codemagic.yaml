@@ -120,7 +120,16 @@ workflows:
           set -euo pipefail
           IPA="build/ios/ipa/ROBOT-IT-unsigned.ipa"
           test -f "$IPA"
-          unzip -l "$IPA" | grep -q "Payload/Runner.app/"
+
+          # Do not pipe `unzip -l` into `grep -q`: grep closes the pipe as soon
+          # as it finds a match, unzip receives SIGPIPE (exit 141), and
+          # `set -o pipefail` reports the step as failed even though the IPA is
+          # valid. Write the listing to a file and grep the file instead.
+          unzip -l "$IPA" > /tmp/robotit_unsigned_ipa_list.txt
+          if ! grep -q "Payload/Runner.app/" /tmp/robotit_unsigned_ipa_list.txt; then
+            echo "ERROR: Payload/Runner.app/ was not found in the unsigned IPA."
+            exit 1
+          fi
           echo "Unsigned IPA contains Payload/Runner.app."
     artifacts:
       - build/ios/ipa/ROBOT-IT-unsigned.ipa
